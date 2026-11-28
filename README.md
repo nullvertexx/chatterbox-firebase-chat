@@ -6,9 +6,14 @@ A small, presentable one-room chat app. React renders the chat, Firebase Anonymo
 
 - Live chat updates across browsers without refreshing (`onSnapshot`).
 - Guest sign-in with a chosen display name (no password or registration form).
+- A Firestore name reservation with a renewable two-minute lease, so separate accounts cannot actively use the same exact display name.
+- Editable display name and a locally selected, resized profile photo stored in that guest's Firestore profile.
+- A “Clear my messages” action; guests can delete only their own posts, never another guest's messages.
+- An optional conversation starter that fills the message composer for the user to review.
+- Private chats, group rooms, and mini-games are shown as planned items only; they are not enabled until their access controls and behavior are implemented.
 - Message validation and access control in Firestore Security Rules.
 - A Firestore-triggered Cloud Function that updates the room's latest-message preview and count. Its transaction marks each event processed so retries do not double-count.
-- Responsive interface, timestamps, grouped messages, connection status, keyboard send, and empty/loading/setup states.
+- Responsive black, white, and yellow interface, a fixed message composer, timestamps, grouped messages, connection status, keyboard send, and empty/loading/setup states.
 
 ## Requirements
 
@@ -57,7 +62,7 @@ Choose the Firebase project you created and give it the alias `default`. Then pu
 firebase deploy --only firestore:rules
 ```
 
-The rules allow authenticated guests to read the lounge and create their own short messages. Guests cannot change or delete messages, change another person's identity, or write the server-managed room summary. The Admin SDK used by Cloud Functions bypasses Firestore rules, so the function can update that summary.
+The rules allow authenticated guests to read the lounge, reserve an available display name, and create their own short messages. Guests may delete only their own messages, cannot change another person's identity, and cannot write the server-managed room summary. The Admin SDK used by Cloud Functions bypasses Firestore rules, so the function can update that summary.
 
 ## Step 4 — Run the Cloud Function locally (recommended demonstration)
 
@@ -88,11 +93,12 @@ Firebase prints your Hosting URL. Open it in two browsers to demonstrate cross-c
 ## How the message moves through the system
 
 1. The browser signs in anonymously; Firebase Auth returns a stable `uid`.
-2. On Send, the browser writes `{text, uid, displayName, createdAt}` to `rooms/lounge/messages`.
-3. Firestore Rules check the signed-in identity, field set, message length, and server timestamp before accepting the write.
-4. `onSnapshot` streams the new document to every open chat window.
-5. The `updateLoungeSummary` Cloud Function is triggered by document creation. It transactionally increments the lounge's `messageCount`, saves `lastMessage` / `lastMessageBy`, and marks the message as processed.
-6. The Admin SDK acts as trusted server code. A normal browser cannot write the room summary.
+2. The browser reserves the exact display name in `rooms/lounge/members/{nameKey}` with a renewable lease.
+3. On Send, the browser writes `{text, uid, displayName, nameKey, createdAt}` to `rooms/lounge/messages`.
+4. Firestore Rules check the signed-in identity, active name reservation, field set, message length, and server timestamp before accepting the write.
+5. `onSnapshot` streams the new document to every open chat window.
+6. The `updateLoungeSummary` Cloud Function is triggered by document creation. It transactionally increments the lounge's `messageCount`, saves `lastMessage` / `lastMessageBy`, and marks the message as processed.
+7. The Admin SDK acts as trusted server code. A normal browser cannot write the room summary.
 
 ## Suggested presentation (about 3 minutes)
 
@@ -120,8 +126,16 @@ rooms/lounge/messages/{messageId}
   text: string
   uid: string
   displayName: string
+  nameKey: string
   createdAt: timestamp
   functionProcessed: boolean     (Cloud Function maintained)
+
+rooms/lounge/members/{nameKey}
+  uid: string
+  nameKey: string
+  displayName: string
+  avatarData: string             (resized image data URL)
+  expiresAt: timestamp           (renewed while the chat is open)
 ```
 
 ## Common issues

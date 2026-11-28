@@ -6,16 +6,45 @@ service cloud.firestore {
     }
 
     match /rooms/{roomId} {
-      // The Lounge is readable to signed-in guests. Only the trusted function
-      // (Admin SDK) can update its summary fields.
       allow read: if signedIn() && roomId == 'lounge';
+      // Room summary fields are written only by the trusted Cloud Function.
       allow write: if false;
+
+      match /members/{nameKey} {
+        allow read: if signedIn() && roomId == 'lounge';
+        allow create: if signedIn() && roomId == 'lounge'
+          && request.resource.data.keys().hasOnly(['uid', 'nameKey', 'displayName', 'avatarData', 'expiresAt', 'updatedAt'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.nameKey == nameKey
+          && request.resource.data.displayName is string
+          && request.resource.data.displayName.size() > 0
+          && request.resource.data.displayName.size() <= 24
+          && request.resource.data.displayName == nameKey
+          && request.resource.data.avatarData is string
+          && request.resource.data.avatarData.size() <= 140000
+          && request.resource.data.expiresAt is timestamp
+          && request.resource.data.expiresAt > request.time;
+        allow update: if signedIn() && roomId == 'lounge'
+          && request.resource.data.keys().hasOnly(['uid', 'nameKey', 'displayName', 'avatarData', 'expiresAt', 'updatedAt'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.nameKey == nameKey
+          && (resource.data.uid == request.auth.uid || resource.data.expiresAt <= request.time)
+          && request.resource.data.displayName is string
+          && request.resource.data.displayName.size() > 0
+          && request.resource.data.displayName.size() <= 24
+          && request.resource.data.displayName == nameKey
+          && request.resource.data.avatarData is string
+          && request.resource.data.avatarData.size() <= 140000
+          && request.resource.data.expiresAt is timestamp
+          && request.resource.data.expiresAt > request.time;
+        allow delete: if signedIn() && roomId == 'lounge' && resource.data.uid == request.auth.uid;
+      }
 
       match /messages/{messageId} {
         allow read: if signedIn() && roomId == 'lounge';
         allow create: if signedIn()
           && roomId == 'lounge'
-          && request.resource.data.keys().hasOnly(['text', 'uid', 'displayName', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['text', 'uid', 'displayName', 'nameKey', 'createdAt'])
           && request.resource.data.text is string
           && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 1000
@@ -23,8 +52,15 @@ service cloud.firestore {
           && request.resource.data.displayName is string
           && request.resource.data.displayName.size() > 0
           && request.resource.data.displayName.size() <= 24
+          && request.resource.data.nameKey is string
+          && request.resource.data.nameKey.size() > 0
+          && request.resource.data.nameKey.size() <= 48
+          && get(/databases/$(database)/documents/rooms/$(roomId)/members/$(request.resource.data.nameKey)).data.uid == request.auth.uid
+          && get(/databases/$(database)/documents/rooms/$(roomId)/members/$(request.resource.data.nameKey)).data.displayName == request.resource.data.displayName
           && request.resource.data.createdAt == request.time;
-        allow update, delete: if false;
+        allow update: if false;
+        // A guest may remove their own messages, never other guests' messages.
+        allow delete: if signedIn() && roomId == 'lounge' && resource.data.uid == request.auth.uid;
       }
     }
   }
